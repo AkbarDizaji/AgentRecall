@@ -233,6 +233,55 @@ public class HookInjectionE2ETests
     }
 
     [Fact]
+    public async Task Hook_ShowsAChatSummaryBox_EveryFifthPrompt()
+    {
+        using var repo = new TempRepo();
+        await using var db = new TestDatabase();
+        await Init(db);
+        await SeedAndPromoteMoqRule(db);
+
+        string Prompt(string text) => new JsonObject
+        {
+            ["prompt"] = text, ["cwd"] = repo.Path, ["session_id"] = "chat-5",
+        }.ToJsonString();
+
+        var outputs = new List<string>();
+        for (var i = 1; i <= 5; i++)
+        {
+            outputs.Add(await RunHookCliRaw(db, Prompt($"Write Moq unit tests for Service{i}")));
+        }
+
+        Assert.All(outputs.Take(4), o => Assert.DoesNotContain("this chat, ", o, StringComparison.Ordinal));
+        var message = JsonNode.Parse(outputs[4])!["systemMessage"]!.GetValue<string>();
+        Assert.Contains("AgentRecall · this chat, 5 messages", message, StringComparison.Ordinal);
+        Assert.Contains("1 rule injected into context", message, StringComparison.Ordinal);
+        Assert.Contains("0 useful · 0 unused · 1 not rated", message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Hook_ShowsTheChatSummary_EvenWhenThePromptInjectsNothing()
+    {
+        using var repo = new TempRepo();
+        await using var db = new TestDatabase();
+        await Init(db);
+
+        string Prompt(string text) => new JsonObject
+        {
+            ["prompt"] = text, ["cwd"] = repo.Path, ["session_id"] = "chat-empty",
+        }.ToJsonString();
+
+        string last = string.Empty;
+        for (var i = 1; i <= 5; i++)
+        {
+            last = await RunHookCliRaw(db, Prompt("What a nice day"));
+        }
+
+        var output = JsonNode.Parse(last)!;
+        Assert.Null(output["hookSpecificOutput"]);
+        Assert.Contains("0 rules injected into context", output["systemMessage"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Hook_NonDevelopmentPrompt_OutputsNothing()
     {
         using var repo = new TempRepo();

@@ -61,6 +61,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRetrievalRecordRepository, RetrievalRecordRepository>();
         services.AddScoped<IRuleOutcomeRepository, RuleOutcomeRepository>();
         services.AddScoped<IGlossaryTermRepository, GlossaryTermRepository>();
+        services.AddScoped<IChatSessionRepository, ChatSessionRepository>();
         services.AddScoped<ILessonCandidateRepository, LessonCandidateRepository>();
         services.AddScoped<IRuleLifecycleRecommendationRepository, RuleLifecycleRecommendationRepository>();
         services.AddScoped<ITurnFinalizationRepository, TurnFinalizationRepository>();

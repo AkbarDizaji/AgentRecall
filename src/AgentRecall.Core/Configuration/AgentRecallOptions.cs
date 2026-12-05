@@ -61,6 +61,12 @@ public sealed class AgentRecallOptions
     public int HookMaxRules { get; set; } = 5;
 
     /// <summary>
+    /// Every this many prompts in a chat, the prompt hook shows the user a small box with the
+    /// rules injected into that chat so far and how many were reported useful. 0 turns it off.
+    /// </summary>
+    public int HookChatSummaryEvery { get; set; } = 5;
+
+    /// <summary>
     /// Most rules the hook injects when the ones past <see cref="HookMaxRules"/> still score well
     /// (see <see cref="HookExtendedScoreFloor"/>), so a turn with several strong matches is not cut
     /// off at an arbitrary five. Set it to <see cref="HookMaxRules"/> to turn the extra room off.

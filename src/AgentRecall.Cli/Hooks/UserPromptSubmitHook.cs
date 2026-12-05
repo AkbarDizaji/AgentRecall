@@ -6,6 +6,7 @@ using AgentRecall.Core.Configuration;
 using AgentRecall.Core.Context;
 using AgentRecall.Core.Domain;
 using AgentRecall.Core.Hooks;
+using AgentRecall.Core.Outcomes;
 using AgentRecall.Core.Text;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -21,8 +22,8 @@ public readonly record struct PromptInjection(string AdditionalContext, string? 
 {
     public static readonly PromptInjection None = new(string.Empty, null);
 
-    /// <summary>True when there is nothing to inject.</summary>
-    public bool IsEmpty => string.IsNullOrEmpty(AdditionalContext);
+    /// <summary>True when there is nothing to inject and nothing to tell the user.</summary>
+    public bool IsEmpty => string.IsNullOrEmpty(AdditionalContext) && string.IsNullOrEmpty(SystemMessage);
 }
 
 /// <summary>
@@ -41,9 +42,8 @@ public static class UserPromptSubmitHook
         CancellationToken cancellationToken = default)
     {
         var injection = await RunForHostAsync(hookInputJson, services, diagnostics, cancellationToken).ConfigureAwait(false);
-        return string.IsNullOrEmpty(injection.SystemMessage)
-            ? injection.AdditionalContext
-            : injection.SystemMessage + "\n\n" + injection.AdditionalContext;
+        return string.Join("\n\n", new[] { injection.SystemMessage, injection.AdditionalContext }
+            .Where(part => !string.IsNullOrEmpty(part)));
     }
 
     /// <summary>The rule block for the model and the status line for the user, kept apart.</summary>
@@ -66,9 +66,13 @@ public static class UserPromptSubmitHook
                 return PromptInjection.None;
             }
 
+            await using var scope = services.CreateAsyncScope();
+            await HookDatabaseGuard.EnsureInitializedAsync(scope.ServiceProvider, cancellationToken)
+                .ConfigureAwait(false);
+            var prompts = await CountPromptAsync(scope.ServiceProvider, sessionId, cancellationToken).ConfigureAwait(false);
+
             // A prompt the keyword gate turns away still gets the standing rules: they apply to
             // every task, so they cannot hinge on the prompt containing an English keyword.
-            await using var scope = services.CreateAsyncScope();
             var standingOnly = !PromptGate.IsRelevant(prompt, options.HookKeywords)
                 && !await MentionsGlossaryAsync(scope.ServiceProvider, prompt, options, cancellationToken).ConfigureAwait(false);
 
@@ -89,19 +93,20 @@ public static class UserPromptSubmitHook
                 StandingOnly = standingOnly,
             };
 
-            // Initialize the database once per process; the reconciler is wasted work on
-            // every subsequent prompt. Usage recording itself is a single batched write.
-            await HookDatabaseGuard.EnsureInitializedAsync(scope.ServiceProvider, cancellationToken)
-                .ConfigureAwait(false);
-
             var context = scope.ServiceProvider.GetRequiredService<IContextInjectionService>();
             var result = await context.BuildContextAsync(request, cancellationToken).ConfigureAwait(false);
+
+            // Every few prompts the user also gets a box with what this chat has been given so far,
+            // whether or not this prompt injected anything.
+            var chatSummary = ChatImpact.IsDue(prompts, options.HookChatSummaryEvery)
+                ? await ChatSummaryAsync(scope.ServiceProvider, sessionId!, prompts, cancellationToken).ConfigureAwait(false)
+                : null;
 
             var formatted = HookContextFormatter.Format(result);
             if (string.IsNullOrEmpty(formatted))
             {
                 // Nothing was injected: no notice, no activity (never spam on a no-op).
-                return PromptInjection.None;
+                return chatSummary is null ? PromptInjection.None : new PromptInjection(string.Empty, chatSummary);
             }
 
             // Persist the activity for the human-visible log. Verbose detail is stored
@@ -134,7 +139,8 @@ public static class UserPromptSubmitHook
                 compact = compact.TrimEnd('.') + $" · **{inChat} {Plural.Of(inChat, "rule")} in this chat**.";
             }
 
-            return new PromptInjection(formatted, string.IsNullOrEmpty(compact) ? null : compact);
+            var message = string.Join("\n\n", new[] { compact, chatSummary }.Where(m => !string.IsNullOrEmpty(m)));
+            return new PromptInjection(formatted, message.Length == 0 ? null : message);
         }
         catch (Exception ex)
         {
@@ -142,6 +148,36 @@ public static class UserPromptSubmitHook
             diagnostics.WriteLine($"[agentrecall] hook skipped: {ex.Message}");
             return PromptInjection.None;
         }
+    }
+
+    /// <summary>This prompt's number in its chat, or 0 when the host sent no chat id.</summary>
+    private static async Task<int> CountPromptAsync(
+        IServiceProvider scopedServices,
+        string? sessionId,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return 0;
+        }
+
+        return await scopedServices.GetRequiredService<IChatSessionRepository>()
+            .CountPromptAsync(sessionId, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>The box showing what this chat has been given so far and how much of it helped.</summary>
+    private static async Task<string> ChatSummaryAsync(
+        IServiceProvider scopedServices,
+        string sessionId,
+        int prompts,
+        CancellationToken cancellationToken)
+    {
+        var retrievals = await scopedServices.GetRequiredService<IRetrievalRecordRepository>()
+            .ListAsync(cancellationToken).ConfigureAwait(false);
+        var outcomes = await scopedServices.GetRequiredService<IRuleOutcomeRepository>()
+            .ListAsync(cancellationToken).ConfigureAwait(false);
+
+        return ChatImpact.For(sessionId, prompts, retrievals, outcomes).RenderBox();
     }
 
     /// <summary>Distinct rules injected into this chat so far, this prompt's included.</summary>

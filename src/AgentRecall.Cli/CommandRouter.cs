@@ -1580,14 +1580,17 @@ public static partial class CommandRouter
                 // "fetched N rules" line goes to systemMessage, the one channel the user sees.
                 if (!injection.IsEmpty)
                 {
-                    var response = new System.Text.Json.Nodes.JsonObject
+                    var response = new System.Text.Json.Nodes.JsonObject();
+
+                    // A prompt that only reaches its chat summary has a message but no rules.
+                    if (!string.IsNullOrEmpty(injection.AdditionalContext))
                     {
-                        ["hookSpecificOutput"] = new System.Text.Json.Nodes.JsonObject
+                        response["hookSpecificOutput"] = new System.Text.Json.Nodes.JsonObject
                         {
                             ["hookEventName"] = "UserPromptSubmit",
                             ["additionalContext"] = injection.AdditionalContext,
-                        },
-                    };
+                        };
+                    }
 
                     if (!string.IsNullOrEmpty(injection.SystemMessage))
                     {

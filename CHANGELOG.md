@@ -6,6 +6,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- **A chat summary box every five messages.** The UserPromptSubmit hook now counts the prompts in
+  each chat, and on every fifth one shows the user a small box: how many distinct rules this chat
+  has been given, how many the agent reported useful (`UserAccepted`) or unused (`RuleIgnored`), and
+  how many are not rated yet. It shows even when that prompt injects nothing. Set
+  `HookChatSummaryEvery` to change the interval, or to `0` to turn it off.
+
 ### Changed
 - **The user now sees how many rules went into context.** The UserPromptSubmit hook printed its
   "fetched N rules" line as plain text ahead of the rules, so it went into the model's context and

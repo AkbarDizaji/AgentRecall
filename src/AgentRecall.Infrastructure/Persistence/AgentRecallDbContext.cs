@@ -26,6 +26,7 @@ public sealed class AgentRecallDbContext : DbContext
     public DbSet<CareerImpactCandidate> CareerImpactCandidates => Set<CareerImpactCandidate>();
     public DbSet<DocOpportunityCandidate> DocOpportunityCandidates => Set<DocOpportunityCandidate>();
     public DbSet<GlossaryTerm> GlossaryTerms => Set<GlossaryTerm>();
+    public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -93,6 +94,13 @@ public sealed class AgentRecallDbContext : DbContext
             // before retrievals recorded which chat they served.
             entity.Property(e => e.SessionId).IsRequired().HasDefaultValue(string.Empty);
             entity.HasIndex(e => e.SessionId);
+        });
+
+        modelBuilder.Entity<ChatSession>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.SessionId).IsRequired();
+            entity.HasIndex(e => e.SessionId).IsUnique();
         });
 
         modelBuilder.Entity<GlossaryTerm>(entity =>

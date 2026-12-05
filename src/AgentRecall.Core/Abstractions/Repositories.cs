@@ -52,6 +52,13 @@ public interface IRetrievalRecordRepository : IRepository<RetrievalRecord>
 {
 }
 
+/// <summary>Persistence for <see cref="ChatSession"/>.</summary>
+public interface IChatSessionRepository : IRepository<ChatSession>
+{
+    /// <summary>Counts one more prompt for <paramref name="sessionId"/> and returns the new total.</summary>
+    Task<int> CountPromptAsync(string sessionId, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Persistence for <see cref="GlossaryTerm"/>.</summary>
 public interface IGlossaryTermRepository : IRepository<GlossaryTerm>
 {
