@@ -27,6 +27,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tool needs the .NET 11 runtime. EF Core 11 brings the patched SQLite native bundle with it, so the
   `SQLitePCLRaw` pin and the NU1903 exemption are gone.
 
+### Removed
+- **Mutation testing (Stryker).** The CI job, the nightly workflow, `stryker-config.json` and the
+  `dotnet-stryker` tool manifest are gone.
+
 ## [2.18.0] - 2026-12-05
 
 ### Added
