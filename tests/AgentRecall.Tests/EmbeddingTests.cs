@@ -274,9 +274,11 @@ public class OnnxEmbeddingProviderTests
 
 public class SharedEmbeddingModelTests
 {
+    // A short, not-yet-created folder, so the socket lands inside it as it does for a real data
+    // directory — the case where a missing folder once kept the server from ever binding.
     private static AgentRecallOptions Options() => new()
     {
-        DataDirectory = Path.Combine(Path.GetTempPath(), "ar-share", Guid.NewGuid().ToString("N")),
+        DataDirectory = Path.Combine(OperatingSystem.IsWindows() ? Path.GetTempPath() : "/tmp", "ar-" + Guid.NewGuid().ToString("N")[..8]),
     };
 
     private static async Task WaitUntilServingAsync(SharedEmbeddingServer server)

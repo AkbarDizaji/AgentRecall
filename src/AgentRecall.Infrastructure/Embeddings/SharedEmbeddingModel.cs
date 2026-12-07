@@ -200,8 +200,8 @@ public sealed class SharedEmbeddingServer
         var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
-            File.Delete(_path);
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.Delete(_path);
             listener.Bind(new UnixDomainSocketEndPoint(_path));
             if (!OperatingSystem.IsWindows())
             {
