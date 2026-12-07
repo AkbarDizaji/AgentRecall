@@ -4,9 +4,9 @@ A local-first memory for AI coding agents. AgentRecall captures the feedback and
 failures you run into while coding, turns them into reusable technical rules, and
 serves those rules back — on the command line or directly to Claude Code over MCP.
 Everything runs locally against a single SQLite file: no cloud sync, no web UI, no
-API keys. "Semantic" ranking is a deterministic built-in concept graph, not vector
-embeddings — embeddings are an optional extension point (`IEmbeddingProvider`) that
-contributes nothing by default.
+API keys. "Semantic" ranking is a deterministic built-in concept graph, plus — when
+the optional local ONNX embedding model is present — cosine similarity between the
+prompt and each rule's trigger (`ISemanticIndex`), which matches across languages.
 
 ## Solution layout
 
@@ -24,8 +24,19 @@ dependency on `Infrastructure` or `Cli` — it only defines abstractions
 (`src/AgentRecall.Core/Abstractions/Repositories.cs`) that `Infrastructure`
 implements.
 
-- **Target frameworks**: `Core`/`Infrastructure`/`Cli` multi-target
-  `net8.0;net10.0`; `AgentRecall.Tests` targets `net10.0` only.
+- **Target framework**: every project targets `net11.0`, because EF Core 11 runs
+  only on .NET 11.
+- **Embeddings**: `OnnxEmbeddingProvider` runs the model with ONNX Runtime on the
+  CPU, tokenizing with the model's byte-level BPE (`ByteLevelBpeTokenizer`). Rule
+  trigger vectors are stored as float32 BLOBs in `RuleEmbeddings`, keyed by rule and
+  model, with a hash of the embedded text so an edited trigger is re-embedded. SQLite
+  has no vector type and EF Core 11's vector search is SQL Server only, so the scan
+  is exact and in memory — a few hundred unit vectors, well under a millisecond.
+  Hooks run as a new process per event, so `SharedEmbeddingServer` (started by
+  `agentrecall mcp`) keeps the model loaded and serves it on a Unix domain socket;
+  `SharedEmbeddingProvider` borrows it when a server answers and loads the model
+  itself otherwise. `ChatSessions` records whether a chat was served, so the prompt
+  hook warns once when that server disappears.
 - **Database**: SQLite via EF Core (`Microsoft.EntityFrameworkCore.Sqlite`), no EF
   migrations — schema is created with `EnsureCreatedAsync` and additively
   reconciled on upgrade (see [Persistence](#persistence)).

@@ -47,6 +47,34 @@ public sealed class ChatSessionRepository : EfRepository<ChatSession>, IChatSess
             .ConfigureAwait(false);
     }
 
+    public async Task<bool> RecordSharedModelAsync(string sessionId, bool reached, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
+        var chat = await Db.ChatSessions.FirstOrDefaultAsync(s => s.SessionId == sessionId, cancellationToken)
+            .ConfigureAwait(false);
+        if (chat is null)
+        {
+            return false;
+        }
+
+        var report = !reached && chat.SharedModelSeen && !chat.SharedModelLossReported;
+        if (reached)
+        {
+            chat.SharedModelSeen = true;
+            chat.SharedModelLossReported = false;
+        }
+        else if (report)
+        {
+            chat.SharedModelLossReported = true;
+        }
+
+        OnUpdating(chat);
+        await Db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        return report;
+    }
+
+    protected override void OnUpdating(ChatSession entity) => entity.UpdatedAt = DateTimeOffset.UtcNow;
+
     protected override void OnAdding(ChatSession entity)
     {
         var now = DateTimeOffset.UtcNow;

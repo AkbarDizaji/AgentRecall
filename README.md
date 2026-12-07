@@ -38,11 +38,11 @@ stays on your machine: no cloud sync, no web UI, no API keys.
   `trigger`, `rule`, `do`, `do_not`, `reason`, and `applies_to`, and validated —
   not stored as a raw note.
 - **Ranks what to surface.** `search` scores rules by keyword + a deterministic
-  concept graph (e.g. *refund* relates to *money* — not vector embeddings)
-  + scope + confidence, then buckets results into **must-follow**,
-  **suggested**, and **warnings** within a token budget. An `IEmbeddingProvider`
-  extension point exists for hybrid search, but ships as a no-op — ranking is
-  keyword + concept based and fully local until you configure one.
+  concept graph (e.g. *refund* relates to *money*) + scope + confidence, then
+  buckets results into **must-follow**, **suggested**, and **warnings** within a
+  token budget. With the optional local [embedding model](#matching-by-meaning),
+  it also matches by meaning — across languages, so a Persian prompt finds a rule
+  written in English. The model runs on your CPU; nothing leaves the machine.
 - **Applies universal constraints every turn.** Style/tone/quality rules that
   belong on *every* task are captured as [standing rules](#standing-rules) and
   injected regardless of keyword relevance.
@@ -64,7 +64,7 @@ stays on your machine: no cloud sync, no web UI, no API keys.
 ## Install
 
 AgentRecall is a .NET global tool. Install the [.NET SDK](https://dotnet.microsoft.com/download)
-(8+), then:
+(11+), then:
 
 ```bash
 dotnet tool install -g AgentRecall
@@ -131,6 +131,42 @@ Dev-container scaffolding itself is separate and **opt-in**: if a
 is created — pass `--create` to generate one that reinstalls AgentRecall,
 persists data on a named volume, and re-registers the MCP server on every
 rebuild.
+
+
+## Matching by meaning
+
+Keyword recall only finds a rule that shares words with the prompt, and rules are
+written in English. With an embedding model, recall also compares the prompt with
+each rule's trigger by meaning, so "پول مشتری رو چطوری برگردونم؟" finds *When
+working on refunds*. Small talk stays below a similarity floor and gets only the
+standing rules.
+
+The model is [IBM Granite Embedding 97M Multilingual R2](https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2)
+(Apache 2.0, ~100 MB int8 ONNX, Persian among its 52 enhanced languages). The
+Docker image ships with it. To use it with the installed tool, put two files in
+`~/.agentrecall/models/granite-embedding-97m-multilingual-r2/`:
+
+```bash
+dir=~/.agentrecall/models/granite-embedding-97m-multilingual-r2
+mkdir -p "$dir"
+base=https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2/resolve/main
+curl -fL -o "$dir/model.onnx" "$base/onnx/model_quint8_avx2.onnx"
+curl -fL -o "$dir/tokenizer.json" "$base/tokenizer.json"
+agentrecall doctor   # Embeddings: granite-embedding-97m-multilingual-r2 loaded
+```
+
+Claude Code starts a new process for every hook, so the model is loaded once by
+the MCP server (`agentrecall mcp`), which lives for the whole session, and hooks
+borrow it over a local socket — a few milliseconds per prompt instead of half a
+second. With several sessions open, one server serves them all and another takes
+over if it stops. A hook that finds no server loads the model itself; if the
+server that served a chat goes away, the chat shows a one-time warning to
+reinstall AgentRecall and restart Claude Code.
+
+Rule vectors are stored in the SQLite database and computed on first use, so a
+new or edited rule is embedded the next time recall runs. Without the files,
+recall stays keyword-only. Settings: `EmbeddingsEnabled`, `EmbeddingModelDirectory`,
+`EmbeddingSimilarityFloor` (0.78) and `EmbeddingSimilarityFull` (0.86).
 
 ## Quick start
 

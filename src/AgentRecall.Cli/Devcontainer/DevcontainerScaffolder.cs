@@ -242,8 +242,8 @@ public static class DevcontainerScaffolder
           "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
 
           "features": {
-            // AgentRecall is a .NET 10 global tool.
-            "ghcr.io/devcontainers/features/dotnet:2": { "version": "10.0" }
+            // AgentRecall is a .NET 11 global tool.
+            "ghcr.io/devcontainers/features/dotnet:2": { "version": "11.0" }
           },
 
           // Persist the AgentRecall SQLite database across container rebuilds. The DB

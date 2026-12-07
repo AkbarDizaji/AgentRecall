@@ -4,6 +4,29 @@ All notable changes to AgentRecall are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Recall matches by meaning, across languages.** With the local embedding model (IBM Granite
+  Embedding 97M Multilingual R2, int8 ONNX), recall compares the prompt with each rule's trigger by
+  cosine similarity, so a Persian prompt finds a rule written in English. Rule vectors are stored in
+  a new `RuleEmbeddings` table and computed on first use. The prompt hook no longer needs an English
+  keyword when a rule is close in meaning; small talk stays below `EmbeddingSimilarityFloor` and
+  still gets only the standing rules. Without the model files, recall stays keyword-only.
+  `agentrecall doctor` reports whether the model loaded.
+- **The model is loaded once per session, not once per prompt.** The MCP server keeps it loaded and
+  lends it to hooks over a local socket, cutting about half a second from every prompt. One server
+  serves all open sessions and another takes over when it stops; a hook that finds none loads the
+  model itself. When the server that served a chat goes away, the chat shows a one-time warning to
+  reinstall AgentRecall and restart Claude Code.
+- **The Docker image ships the embedding model**, pinned to a model revision, and is published for
+  its own Linux architecture only.
+
+### Changed
+- **AgentRecall now targets .NET 11 and EF Core 11 only** (was `net8.0;net10.0`). Installing the
+  tool needs the .NET 11 runtime. EF Core 11 brings the patched SQLite native bundle with it, so the
+  `SQLitePCLRaw` pin and the NU1903 exemption are gone.
+
 ## [2.18.0] - 2026-12-05
 
 ### Added

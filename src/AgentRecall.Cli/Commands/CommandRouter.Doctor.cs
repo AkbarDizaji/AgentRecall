@@ -3,6 +3,7 @@ using System.Net.Http;
 using System.Text.Json;
 using AgentRecall.Core;
 using AgentRecall.Core.Abstractions;
+using AgentRecall.Core.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -39,7 +40,12 @@ public static partial class CommandRouter
         // machine other than the one running the command.
         var userSettingsPath = options.GetValueOrDefault("user-settings");
 
-        var checks = new List<DoctorCheck> { await CheckDatabaseAsync(services, cancellationToken).ConfigureAwait(false), CheckPath(fix) };
+        var checks = new List<DoctorCheck>
+        {
+            await CheckDatabaseAsync(services, cancellationToken).ConfigureAwait(false),
+            CheckPath(fix),
+            CheckEmbeddings(services),
+        };
 
         var hooksCheck = CheckHooks(projectRoot, fix, userSettingsPath);
         if (hooksCheck is not null)
@@ -139,6 +145,37 @@ public static partial class CommandRouter
             return new DoctorCheck("Database", DoctorStatus.Fail, ex.Message,
                 "Check disk space/permissions for the data directory, then re-run.");
         }
+    }
+
+    /// <summary>
+    /// Whether recall can match by meaning. A missing model is a warning, not a failure: recall
+    /// still works on keywords, it just cannot match a rule across languages.
+    /// </summary>
+    private static DoctorCheck CheckEmbeddings(IServiceProvider services)
+    {
+        var options = services.GetRequiredService<AgentRecallOptions>();
+        var shared = services.GetRequiredService<IEmbeddingProvider>() as Infrastructure.Embeddings.SharedEmbeddingProvider;
+        var local = services.GetRequiredService<Infrastructure.Embeddings.OnnxEmbeddingProvider>();
+        if (!options.EmbeddingsEnabled)
+        {
+            return new DoctorCheck("Embeddings", DoctorStatus.Ok, "turned off (EmbeddingsEnabled=false); recall matches keywords only");
+        }
+
+        if (shared?.ReachedServer == true)
+        {
+            return new DoctorCheck("Embeddings", DoctorStatus.Ok,
+                $"{shared.ModelId} shared by a running MCP server; recall also matches by meaning");
+        }
+
+        if (local.IsAvailable)
+        {
+            return new DoctorCheck("Embeddings", DoctorStatus.Ok,
+                $"{local.ModelId} loaded ({local.Dimensions} dimensions); recall also matches by meaning. " +
+                "No MCP server is sharing it right now, so each hook loads it itself.");
+        }
+
+        return new DoctorCheck("Embeddings", DoctorStatus.Warn, local.UnavailableReason + " Recall matches keywords only.",
+            $"Put model.onnx and tokenizer.json in {options.ResolvedEmbeddingModelDirectory}, or set EmbeddingModelDirectory.");
     }
 
     private static DoctorCheck CheckPath(bool fix)

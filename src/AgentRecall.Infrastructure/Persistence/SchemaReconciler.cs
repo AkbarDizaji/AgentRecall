@@ -122,7 +122,10 @@ internal static class SchemaReconciler
                 continue;
             }
 
+            // EF 11 lets an index reach into complex types, so its parts are property bases; this
+            // model indexes plain columns only.
             var columns = index.Properties
+                .OfType<IProperty>()
                 .Select(p => $"\"{p.GetColumnName(store)}\"")
                 .ToArray();
             if (columns.Length == 0)

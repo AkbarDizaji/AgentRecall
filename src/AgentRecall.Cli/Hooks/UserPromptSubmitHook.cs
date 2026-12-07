@@ -7,7 +7,9 @@ using AgentRecall.Core.Context;
 using AgentRecall.Core.Domain;
 using AgentRecall.Core.Hooks;
 using AgentRecall.Core.Outcomes;
+using AgentRecall.Core.Search;
 using AgentRecall.Core.Text;
+using AgentRecall.Infrastructure.Embeddings;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace AgentRecall.Cli.Hooks;
@@ -70,11 +72,13 @@ public static class UserPromptSubmitHook
             await HookDatabaseGuard.EnsureInitializedAsync(scope.ServiceProvider, cancellationToken)
                 .ConfigureAwait(false);
             var prompts = await CountPromptAsync(scope.ServiceProvider, sessionId, cancellationToken).ConfigureAwait(false);
+            var modelWarning = await SharedModelWarningAsync(scope.ServiceProvider, options, sessionId, cancellationToken).ConfigureAwait(false);
 
             // A prompt the keyword gate turns away still gets the standing rules: they apply to
             // every task, so they cannot hinge on the prompt containing an English keyword.
             var standingOnly = !PromptGate.IsRelevant(prompt, options.HookKeywords)
-                && !await MentionsGlossaryAsync(scope.ServiceProvider, prompt, options, cancellationToken).ConfigureAwait(false);
+                && !await MentionsGlossaryAsync(scope.ServiceProvider, prompt, options, cancellationToken).ConfigureAwait(false)
+                && !await IsCloseToARuleAsync(scope.ServiceProvider, prompt, cancellationToken).ConfigureAwait(false);
 
             var repository = RepositoryName(cwd);
             var request = new ContextRequest
@@ -106,7 +110,8 @@ public static class UserPromptSubmitHook
             if (string.IsNullOrEmpty(formatted))
             {
                 // Nothing was injected: no notice, no activity (never spam on a no-op).
-                return chatSummary is null ? PromptInjection.None : new PromptInjection(string.Empty, chatSummary);
+                var notices = Join(modelWarning, chatSummary);
+                return notices is null ? PromptInjection.None : new PromptInjection(string.Empty, notices);
             }
 
             // Persist the activity for the human-visible log. Verbose detail is stored
@@ -139,8 +144,7 @@ public static class UserPromptSubmitHook
                 compact = compact.TrimEnd('.') + $" · **{inChat} {Plural.Of(inChat, "rule")} in this chat**.";
             }
 
-            var message = string.Join("\n\n", new[] { compact, chatSummary }.Where(m => !string.IsNullOrEmpty(m)));
-            return new PromptInjection(formatted, message.Length == 0 ? null : message);
+            return new PromptInjection(formatted, Join(modelWarning, compact, chatSummary));
         }
         catch (Exception ex)
         {
@@ -148,6 +152,45 @@ public static class UserPromptSubmitHook
             diagnostics.WriteLine($"[agentrecall] hook skipped: {ex.Message}");
             return PromptInjection.None;
         }
+    }
+
+    /// <summary>The non-empty messages, a blank line apart, or null when there are none.</summary>
+    private static string? Join(params string?[] messages)
+    {
+        var joined = string.Join("\n\n", messages.Where(m => !string.IsNullOrEmpty(m)));
+        return joined.Length == 0 ? null : joined;
+    }
+
+    /// <summary>
+    /// A warning for the user when the MCP server that lent this chat the embedding model has
+    /// stopped, so recall now loads the model on every prompt or, failing that, matches keywords
+    /// only. Said once per outage; null otherwise, and when the chat never had a server.
+    /// </summary>
+    private static async Task<string?> SharedModelWarningAsync(
+        IServiceProvider scopedServices,
+        AgentRecallOptions options,
+        string? sessionId,
+        CancellationToken cancellationToken)
+    {
+        if (!options.EmbeddingsEnabled || string.IsNullOrWhiteSpace(sessionId)
+            || scopedServices.GetRequiredService<IEmbeddingProvider>() is not SharedEmbeddingProvider shared)
+        {
+            return null;
+        }
+
+        var reached = shared.ReachedServer;
+        var report = await scopedServices.GetRequiredService<IChatSessionRepository>()
+            .RecordSharedModelAsync(sessionId, reached, cancellationToken).ConfigureAwait(false);
+        if (!report)
+        {
+            return null;
+        }
+
+        var effect = shared.LocalAvailable
+            ? "every message now loads the embedding model itself, which is slower"
+            : "recall now matches keywords only and will miss rules written in another language";
+        return $"⚠️ **AgentRecall:** the MCP server that shares the embedding model stopped, so {effect}. " +
+               "Reinstall AgentRecall (`dotnet tool update -g AgentRecall`) and restart Claude Code to fix it.";
     }
 
     /// <summary>This prompt's number in its chat, or 0 when the host sent no chat id.</summary>
@@ -194,6 +237,30 @@ public static class UserPromptSubmitHook
             .SelectMany(r => IdList.Parse(r.RuleIds))
             .Distinct()
             .Count();
+    }
+
+    /// <summary>
+    /// True when the embedding model finds a rule close in meaning to a prompt the keyword gate
+    /// turned away — a prompt in another language, say. Small talk stays below the similarity
+    /// floor, so it still gets the standing rules only. False when no model is loaded.
+    /// </summary>
+    private static async Task<bool> IsCloseToARuleAsync(
+        IServiceProvider scopedServices,
+        string prompt,
+        CancellationToken cancellationToken)
+    {
+        var semantic = scopedServices.GetRequiredService<ISemanticIndex>();
+        if (!semantic.IsAvailable)
+        {
+            return false;
+        }
+
+        var rules = await scopedServices.GetRequiredService<IRecallRuleRepository>()
+            .ListAsync(cancellationToken).ConfigureAwait(false);
+        var candidates = rules
+            .Where(r => (RuleStatusSets.IsEffective(r) || r.Status == RuleStatus.Pending) && !r.Deprecated)
+            .ToList();
+        return (await semantic.MatchAsync(prompt, candidates, cancellationToken).ConfigureAwait(false)).Count > 0;
     }
 
     /// <summary>

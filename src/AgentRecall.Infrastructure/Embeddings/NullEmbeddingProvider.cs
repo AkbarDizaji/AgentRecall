@@ -13,6 +13,8 @@ public sealed class NullEmbeddingProvider : IEmbeddingProvider
 
     public int Dimensions => 0;
 
+    public string ModelId => string.Empty;
+
     public ValueTask<float[]> EmbedAsync(string text, CancellationToken cancellationToken = default) =>
         throw new NotSupportedException(
             "No embedding provider is configured. Embeddings are not yet enabled.");

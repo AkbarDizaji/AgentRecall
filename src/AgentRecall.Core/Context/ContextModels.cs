@@ -114,6 +114,13 @@ public sealed record ContextRequest
     public bool StandingOnly { get; init; }
 
     /// <summary>
+    /// Whether rules may also match <see cref="Task"/> by meaning, when an embedding model is loaded.
+    /// The similarity floor is calibrated on prompts written in words; a caller whose task is a code
+    /// snippet turns this off, as does one that runs too often to pay for the model on every call.
+    /// </summary>
+    public bool MatchByMeaning { get; init; } = true;
+
+    /// <summary>
     /// When true, records that the selected rules were retrieved: a RuleApplied
     /// event per rule plus a LastUsedAt bump, so learning reports can measure
     /// which rules are actually helping. Off by default so pure ranking (and its

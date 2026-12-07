@@ -4,8 +4,8 @@
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
 
   "features": {
-    // The repo targets .NET 10.
-    "ghcr.io/devcontainers/features/dotnet:2": { "version": "10.0" },
+    // The repo targets .NET 11.
+    "ghcr.io/devcontainers/features/dotnet:2": { "version": "11.0" },
     // gh is used by the PR-comment import workflow.
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },

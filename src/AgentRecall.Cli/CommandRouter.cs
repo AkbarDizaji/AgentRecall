@@ -104,10 +104,22 @@ public static partial class CommandRouter
             ["document"] = new DelegateCommand((a, s, o, l, ct) => DocumentAsync(a, s, o, l, ct)),
             ["cleanup"] = new DelegateCommand((a, s, o, l, ct) => CleanupAsync(a, s, o, l, ct)),
             ["doctor"] = new DelegateCommand((a, s, o, l, ct) => DoctorAsync(a, s, o, l, ct)),
-            ["mcp"] = new DelegateCommand(async (_, s, o, _, ct) =>
+            ["mcp"] = new DelegateCommand(async (_, s, o, l, ct) =>
             {
+                // The MCP server lives for the whole session, so it loads the embedding model once
+                // and lends it to the hook processes Claude Code starts for every prompt.
+                using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var model = new Infrastructure.Embeddings.SharedEmbeddingServer(
+                    s.GetRequiredService<Infrastructure.Embeddings.OnnxEmbeddingProvider>(),
+                    s.GetRequiredService<Core.Configuration.AgentRecallOptions>(),
+                    l);
+                var serving = model.RunAsync(stop.Token);
+
                 var server = new Mcp.McpServer(s);
                 await server.RunAsync(Console.In, o, ct).ConfigureAwait(false);
+
+                await stop.CancelAsync().ConfigureAwait(false);
+                await serving.ConfigureAwait(false);
                 return 0;
             }),
             ["status"] = new DelegateCommand((_, s, o, _, _) =>

@@ -5,9 +5,10 @@ up the project, the conventions we follow, and how to get a change merged.
 
 ## Getting started
 
-You'll need the [.NET SDK](https://dotnet.microsoft.com/download). The projects
-target both `net8.0` and `net10.0`, so having a current SDK installed lets you
-build and test against either.
+You'll need the [.NET 11 SDK](https://dotnet.microsoft.com/download); every
+project targets `net11.0`. The tests that run the real embedding model are skipped
+unless `AGENTRECALL_TEST_EMBEDDING_MODEL` points at a folder with its `model.onnx`
+and `tokenizer.json` (see the README's *Matching by meaning*).
 
 ```bash
 git clone https://github.com/AkbarDizaji/AgentRecall.git

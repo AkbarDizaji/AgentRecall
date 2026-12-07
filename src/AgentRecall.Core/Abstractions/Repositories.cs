@@ -52,11 +52,31 @@ public interface IRetrievalRecordRepository : IRepository<RetrievalRecord>
 {
 }
 
+/// <summary>Persistence for <see cref="RuleEmbedding"/>.</summary>
+public interface IRuleEmbeddingRepository : IRepository<RuleEmbedding>
+{
+    /// <summary>The stored vectors made by <paramref name="model"/>.</summary>
+    Task<IReadOnlyList<RuleEmbedding>> ListForModelAsync(string model, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Stores each vector, replacing the one already kept for the same rule and model. Another
+    /// process storing the same vector first is not an error.
+    /// </summary>
+    Task SaveAsync(IReadOnlyCollection<RuleEmbedding> embeddings, CancellationToken cancellationToken = default);
+}
+
 /// <summary>Persistence for <see cref="ChatSession"/>.</summary>
 public interface IChatSessionRepository : IRepository<ChatSession>
 {
     /// <summary>Counts one more prompt for <paramref name="sessionId"/> and returns the new total.</summary>
     Task<int> CountPromptAsync(string sessionId, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Records whether this prompt reached the shared model server, and returns true exactly when
+    /// the user should now be told it is gone: it served this chat before, it does not now, and the
+    /// user has not been told yet.
+    /// </summary>
+    Task<bool> RecordSharedModelAsync(string sessionId, bool reached, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Persistence for <see cref="GlossaryTerm"/>.</summary>

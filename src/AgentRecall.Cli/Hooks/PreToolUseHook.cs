@@ -140,6 +140,9 @@ public static class PreToolUseHook
                 ExcludeRuleIds = alreadySurfaced,
                 // Surfacing (of not-yet-seen rules) counts as a retrieval for learning reports.
                 RecordUsage = true,
+                // The task here is code, and this hook runs before every write; loading the
+                // embedding model for each would slow every edit for a signal tuned on prompts.
+                MatchByMeaning = false,
             };
 
             var context = scope.ServiceProvider.GetRequiredService<IContextInjectionService>();

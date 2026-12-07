@@ -36,7 +36,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       - name: Cache NuGet packages
         uses: actions/cache@v4
@@ -70,11 +70,8 @@ jobs:
           fail_ci_if_error: false
 
       - name: Evaluate retrieval quality
-        # The CLI multi-targets net8.0 and net10.0; pick the framework the runner
-        # has a runtime for so `dotnet run` isn't ambiguous.
         run: >-
           dotnet run --project src/AgentRecall.Cli
-          --framework net10.0
           --configuration "$CONFIGURATION"
           --no-build
           -- eval retrieval
@@ -110,7 +107,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "10.0.x"
+          dotnet-version: "11.0.x"
 
       - name: Cache NuGet packages
         uses: actions/cache@v4

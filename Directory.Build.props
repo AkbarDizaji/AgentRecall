@@ -5,17 +5,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
 
-    <!--
-      NU1903 stays a warning rather than an error. It flags CVE-2025-6965 in the
-      transitive native package SQLitePCLRaw.lib.e_sqlite3 (pulled in by EF Core
-      Sqlite). The 2.1.x line has no patched release; the fix only ships in the
-      3.x bundle, which EF Core 8/10 do not support. The bug needs
-      attacker-controlled SQL, which a local-first tool with a local database
-      does not expose. Keep it visible so we can drop this once EF Core ships a
-      3.x-compatible bundle.
-    -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1903</WarningsNotAsErrors>
-
     <!-- Single source of truth for the AgentRecall version. -->
     <VersionPrefix>2.18.0</VersionPrefix>
 
@@ -36,32 +25,13 @@
   </PropertyGroup>
 
   <!--
-    Dependency versions are chosen per target framework so the tool installs on
-    machines without the .NET 10 SDK. net8.0 (LTS) uses the 8.0.x stack; net10.0
-    uses the 10.0.x stack. Referencing projects pull these via $(EfCoreVersion) /
-    $(ExtensionsVersion) instead of hard-coding a version.
-  -->
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net8.0'">
-    <EfCoreVersion>8.0.0</EfCoreVersion>
-    <ExtensionsVersion>8.0.0</ExtensionsVersion>
-    <!-- Patched Caching.Memory (8.0.1) requires DI.Abstractions >= 8.0.2. -->
-    <DiAbstractionsVersion>8.0.2</DiAbstractionsVersion>
-  </PropertyGroup>
-  <PropertyGroup Condition="'$(TargetFramework)' != 'net8.0'">
-    <EfCoreVersion>10.0.9</EfCoreVersion>
-    <ExtensionsVersion>10.0.9</ExtensionsVersion>
-    <DiAbstractionsVersion>10.0.9</DiAbstractionsVersion>
-  </PropertyGroup>
-
-  <!--
-    Patched SQLite native bundle. EF Core 8/10 pull SQLitePCLRaw 2.1.x transitively,
-    whose e_sqlite3 native lib is flagged by CVE-2025-6965 (GHSA-2m69-gcr7-jv3q). The
-    2.1.x line never got a patched release; the fix ships in the SQLitePCLRaw 3.x line,
-    which bundles SQLite 3.50.3 (past the fix). The 3.x major bump is ABI-compatible with
-    Microsoft.Data.Sqlite here, so projects that use SQLite pin this to override the
-    transitive 2.1.x and clear the advisory. Bump alongside SQLite security releases.
+    One target framework, net11.0, because EF Core 11 runs only on .NET 11. Referencing
+    projects pull these via $(EfCoreVersion) / $(ExtensionsVersion) instead of hard-coding
+    a version.
   -->
   <PropertyGroup>
-    <SqlitePclRawVersion>3.0.3</SqlitePclRawVersion>
+    <EfCoreVersion>11.0.0</EfCoreVersion>
+    <ExtensionsVersion>11.0.0</ExtensionsVersion>
   </PropertyGroup>
+
 </Project>

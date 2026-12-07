@@ -61,6 +61,34 @@ public sealed class AgentRecallOptions
     public int HookMaxRules { get; set; } = 5;
 
     /// <summary>
+    /// Whether recall also matches rules by meaning with the local embedding model. Without the
+    /// model files it stays keyword-only either way.
+    /// </summary>
+    public bool EmbeddingsEnabled { get; set; } = true;
+
+    /// <summary>
+    /// Folder holding the embedding model (<c>model.onnx</c> and <c>tokenizer.json</c>). Empty means
+    /// <c>models/granite-embedding-97m-multilingual-r2</c> under <see cref="DataDirectory"/>.
+    /// </summary>
+    public string EmbeddingModelDirectory { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Cosine similarity between a prompt and a rule's trigger below which the rule gets no semantic
+    /// credit. Calibrated for the bundled model: unrelated prompts score up to about 0.77 against
+    /// real triggers, and matching ones from 0.80.
+    /// </summary>
+    public double EmbeddingSimilarityFloor { get; set; } = 0.78;
+
+    /// <summary>Cosine similarity at which a rule gets full semantic credit.</summary>
+    public double EmbeddingSimilarityFull { get; set; } = 0.86;
+
+    /// <summary>The embedding model folder, with the default filled in.</summary>
+    public string ResolvedEmbeddingModelDirectory =>
+        string.IsNullOrWhiteSpace(EmbeddingModelDirectory)
+            ? Path.Combine(DataDirectory, "models", "granite-embedding-97m-multilingual-r2")
+            : EmbeddingModelDirectory;
+
+    /// <summary>
     /// Every this many prompts in a chat, the prompt hook shows the user a small box with the
     /// rules injected into that chat so far and how many were reported useful. 0 turns it off.
     /// </summary>

@@ -13,6 +13,7 @@ using AgentRecall.Core.Mining;
 using AgentRecall.Core.Outcomes;
 using AgentRecall.Core.Policy;
 using AgentRecall.Core.Reporting;
+using AgentRecall.Core.Search;
 using AgentRecall.Core.Services;
 using AgentRecall.Infrastructure.Embeddings;
 using AgentRecall.Infrastructure.Persistence;
@@ -62,6 +63,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IRuleOutcomeRepository, RuleOutcomeRepository>();
         services.AddScoped<IGlossaryTermRepository, GlossaryTermRepository>();
         services.AddScoped<IChatSessionRepository, ChatSessionRepository>();
+        services.AddScoped<IRuleEmbeddingRepository, RuleEmbeddingRepository>();
         services.AddScoped<ILessonCandidateRepository, LessonCandidateRepository>();
         services.AddScoped<IRuleLifecycleRecommendationRepository, RuleLifecycleRecommendationRepository>();
         services.AddScoped<ITurnFinalizationRepository, TurnFinalizationRepository>();
@@ -85,8 +87,13 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<IAdaptiveWorthinessPolicy, AdaptiveWorthinessPolicy>();
         services.AddScoped<IFeedbackService, FeedbackService>();
 
-        // Retrieval. NullEmbeddingProvider keeps search keyword-only.
-        services.AddSingleton<IEmbeddingProvider, NullEmbeddingProvider>();
+        // Retrieval. The local embedding model adds matching by meaning when its files are present;
+        // without them it reports itself unavailable and search stays keyword-only.
+        // Hooks borrow the model an MCP server already loaded; the MCP server hosts the local one.
+        services.AddSingleton<OnnxEmbeddingProvider>();
+        services.AddSingleton<IEmbeddingProvider>(sp => new SharedEmbeddingProvider(
+            sp.GetRequiredService<OnnxEmbeddingProvider>(), sp.GetRequiredService<AgentRecallOptions>()));
+        services.AddScoped<ISemanticIndex, SemanticIndex>();
         services.AddScoped<IRecallSearchService, KeywordRecallSearchService>();
 
         // Lifecycle, versioning, and failure ingestion.

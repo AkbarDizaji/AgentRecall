@@ -27,6 +27,7 @@ public sealed class AgentRecallDbContext : DbContext
     public DbSet<DocOpportunityCandidate> DocOpportunityCandidates => Set<DocOpportunityCandidate>();
     public DbSet<GlossaryTerm> GlossaryTerms => Set<GlossaryTerm>();
     public DbSet<ChatSession> ChatSessions => Set<ChatSession>();
+    public DbSet<RuleEmbedding> RuleEmbeddings => Set<RuleEmbedding>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -96,11 +97,34 @@ public sealed class AgentRecallDbContext : DbContext
             entity.HasIndex(e => e.SessionId);
         });
 
+        modelBuilder.Entity<RuleEmbedding>(entity =>
+        {
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Model).IsRequired();
+            entity.Property(e => e.TextHash).IsRequired();
+
+            // SQLite has no vector type, so a vector is kept as its raw float32 bytes.
+            entity.Property(e => e.Vector)
+                .HasConversion(
+                    v => VectorBytes.From(v),
+                    b => VectorBytes.To(b),
+                    new Microsoft.EntityFrameworkCore.ChangeTracking.ValueComparer<float[]>(
+                        (a, b) => a != null && b != null && a.SequenceEqual(b),
+                        v => v.Aggregate(0, (h, f) => HashCode.Combine(h, f)),
+                        v => v.ToArray()))
+                .IsRequired();
+            entity.HasIndex(e => new { e.RuleId, e.Model }).IsUnique();
+        });
+
         modelBuilder.Entity<ChatSession>(entity =>
         {
             entity.HasKey(e => e.Id);
             entity.Property(e => e.SessionId).IsRequired();
             entity.HasIndex(e => e.SessionId).IsUnique();
+
+            // Defaulted so the additive reconciler can add them to a table 2.18.0 created.
+            entity.Property(e => e.SharedModelSeen).HasDefaultValue(false);
+            entity.Property(e => e.SharedModelLossReported).HasDefaultValue(false);
         });
 
         modelBuilder.Entity<GlossaryTerm>(entity =>

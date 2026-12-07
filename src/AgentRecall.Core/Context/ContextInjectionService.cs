@@ -1,6 +1,7 @@
 using AgentRecall.Core.Abstractions;
 using AgentRecall.Core.Domain;
 using AgentRecall.Core.Policy;
+using AgentRecall.Core.Search;
 using AgentRecall.Core.Text;
 
 namespace AgentRecall.Core.Context;
@@ -101,6 +102,7 @@ public sealed class ContextInjectionService : IContextInjectionService
     private readonly Conflicts.IRuleResolutionService _resolution;
     private readonly Abstractions.IRuleOutcomeRepository _outcomes;
     private readonly IGlossaryTermRepository _glossary;
+    private readonly ISemanticIndex _semantic;
 
     public ContextInjectionService(
         IRecallRuleRepository rules,
@@ -111,7 +113,8 @@ public sealed class ContextInjectionService : IContextInjectionService
         Conflicts.IRuleConflictDetector conflictDetector,
         Conflicts.IRuleResolutionService resolution,
         Abstractions.IRuleOutcomeRepository outcomes,
-        IGlossaryTermRepository glossary)
+        IGlossaryTermRepository glossary,
+        ISemanticIndex semantic)
     {
         _rules = rules ?? throw new ArgumentNullException(nameof(rules));
         _events = events ?? throw new ArgumentNullException(nameof(events));
@@ -122,6 +125,7 @@ public sealed class ContextInjectionService : IContextInjectionService
         _resolution = resolution ?? throw new ArgumentNullException(nameof(resolution));
         _outcomes = outcomes ?? throw new ArgumentNullException(nameof(outcomes));
         _glossary = glossary ?? throw new ArgumentNullException(nameof(glossary));
+        _semantic = semantic ?? throw new ArgumentNullException(nameof(semantic));
     }
 
     public async Task<ContextInjectionResult> BuildContextAsync(ContextRequest request, CancellationToken cancellationToken = default)
@@ -136,7 +140,10 @@ public sealed class ContextInjectionService : IContextInjectionService
         var namedInTask = " " + Glossary.Normalize(translatedTask) + " ";
         var domainTokens = ContextTokens.FromIdentifiers(request.FileNames.Concat(request.ChangedEntities));
 
-        if (taskTokens.Count == 0 && domainTokens.Count == 0 && !request.StandingOnly)
+        // A task with no English keywords can still match by meaning when the embedding model is
+        // loaded, e.g. a prompt written entirely in Persian.
+        var byMeaning = request.MatchByMeaning && !request.StandingOnly && _semantic.IsAvailable;
+        if (taskTokens.Count == 0 && domainTokens.Count == 0 && !request.StandingOnly && !byMeaning)
         {
             return Empty(request.TokenBudget, "No task keywords or changed entities to match on.");
         }
@@ -162,6 +169,16 @@ public sealed class ContextInjectionService : IContextInjectionService
             .Where(r => !request.ExcludeRuleIds.Contains(r.Id))
             .ToList();
 
+        // How close each rule is in meaning to the task, Pending ones included. Skipped for a
+        // standing-only prompt, which injects no task-matched rules.
+        var meaning = !byMeaning
+            ? new Dictionary<int, SemanticMatch>()
+            : await _semantic.MatchAsync(
+                request.Task,
+                all.Where(r => (RuleStatusSets.IsEffective(r) || r.Status == RuleStatus.Pending) && !r.Deprecated
+                               && !request.ExcludeRuleIds.Contains(r.Id)).ToList(),
+                cancellationToken).ConfigureAwait(false);
+
         // Score every rule; keep those clearing the relevance floor. Always-apply rules are a
         // separate universal-constraint band: they are kept even below the floor so they reach
         // the model on turns that share no keywords with them (a style/quality rule matches
@@ -170,7 +187,7 @@ public sealed class ContextInjectionService : IContextInjectionService
         var alwaysApply = new List<Assessment>();
         foreach (var rule in pool)
         {
-            var assessment = Assess(rule, taskTokens, domainTokens, concepts, request, effectiveness, namedInTask);
+            var assessment = Assess(rule, taskTokens, domainTokens, concepts, request, effectiveness, namedInTask, meaning);
             if (!IsInPlace(assessment, request))
             {
                 continue;
@@ -229,7 +246,7 @@ public sealed class ContextInjectionService : IContextInjectionService
         {
             foreach (var rule in all.Where(r => r.Status == RuleStatus.Pending && !r.Deprecated && !request.ExcludeRuleIds.Contains(r.Id)))
             {
-                var assessment = Assess(rule, taskTokens, domainTokens, concepts, request, effectiveness, namedInTask) with { Unapproved = true };
+                var assessment = Assess(rule, taskTokens, domainTokens, concepts, request, effectiveness, namedInTask, meaning) with { Unapproved = true };
                 if (IsInPlace(assessment, request) && !assessment.AlwaysApply
                     && (assessment.Pinned || assessment.Relevance >= RelevanceFloor))
                 {
@@ -477,7 +494,8 @@ public sealed class ContextInjectionService : IContextInjectionService
         ConceptContext concepts,
         ContextRequest request,
         IReadOnlyDictionary<int, double> effectiveness,
-        string namedInTask)
+        string namedInTask,
+        IReadOnlyDictionary<int, SemanticMatch> meaning)
     {
         var ruleTokens = ContextTokens.FromRule(rule);
         var reasons = new List<string>();
@@ -515,6 +533,14 @@ public sealed class ContextInjectionService : IContextInjectionService
         foreach (var (group, seeds) in semanticGroups)
         {
             reasons.Add($"semantically related to {group} (task mentions {string.Join(", ", seeds)})");
+        }
+
+        // The embedding model sees meaning the concept groups have no entry for, and across
+        // languages; the stronger of the two signals counts.
+        if (meaning.TryGetValue(rule.Id, out var match))
+        {
+            semantic = Math.Max(semantic, match.Credit);
+            reasons.Add($"close in meaning to the task (similarity {match.Similarity:0.00})");
         }
 
         // 3. Domain match against changed files/entities.

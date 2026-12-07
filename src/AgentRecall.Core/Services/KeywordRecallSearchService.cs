@@ -10,12 +10,10 @@ namespace AgentRecall.Core.Services;
 /// pipeline. Relevance is computed from term matches across the rule's text
 /// fields; the final score blends relevance with status and confidence.
 ///
-/// Ranking is keyword-only by default: the only registered
-/// <see cref="IEmbeddingProvider"/> is a no-op (<c>IsAvailable == false</c>), so no
-/// embeddings are computed and no external service is contacted. The pipeline is
-/// structured so that a real provider can contribute semantic similarity without
-/// changing callers: when one is available, its cosine score is blended into
-/// <see cref="ComputeRelevanceAsync"/>. Until then the semantic path is skipped.
+/// When the local embedding model is loaded, closeness in meaning from
+/// <see cref="ISemanticIndex"/> is blended into relevance, so a query can find a rule it shares
+/// no words with, including one in another language. Without the model, ranking is keyword-only.
+/// No external service is contacted either way.
 /// </summary>
 public sealed class KeywordRecallSearchService : IRecallSearchService
 {
@@ -42,8 +40,8 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
     // above generic starter guidance. Seeds still appear in results, just lower.
     private const double SeedPenalty = 0.15;
 
-    // Relevance blend between keyword and semantic similarity (1.0 = keyword-only).
-    private const double KeywordBlend = 0.6;
+    // Share of the weaker relevance signal added when keyword and meaning agree.
+    private const double AgreementBonus = 0.25;
 
     // Common function words dropped from queries so matches must land on content
     // words. Without this, a query and an unrelated rule can "match" purely on a
@@ -61,16 +59,16 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
     };
 
     private readonly IRecallRuleRepository _rules;
-    private readonly IEmbeddingProvider _embeddings;
+    private readonly ISemanticIndex _semantic;
     private readonly IGlossaryTermRepository _glossary;
 
     public KeywordRecallSearchService(
         IRecallRuleRepository rules,
-        IEmbeddingProvider embeddings,
+        ISemanticIndex semantic,
         IGlossaryTermRepository glossary)
     {
         _rules = rules ?? throw new ArgumentNullException(nameof(rules));
-        _embeddings = embeddings ?? throw new ArgumentNullException(nameof(embeddings));
+        _semantic = semantic ?? throw new ArgumentNullException(nameof(semantic));
         _glossary = glossary ?? throw new ArgumentNullException(nameof(glossary));
     }
 
@@ -85,7 +83,7 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
         // to, since rules are written in English.
         var glossary = await _glossary.ListAsync(cancellationToken).ConfigureAwait(false);
         var terms = Tokenize(Glossary.Translate(query, glossary));
-        if (terms.Count == 0)
+        if (terms.Count == 0 && !_semantic.IsAvailable)
         {
             return [];
         }
@@ -99,16 +97,13 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
             ExcludeStatuses = Excluded,
         }, cancellationToken).ConfigureAwait(false);
 
-        // Optional semantic vector for the query (skipped when no provider).
-        float[]? queryVector = _embeddings.IsAvailable
-            ? await _embeddings.EmbedAsync(query, cancellationToken).ConfigureAwait(false)
-            : null;
+        // Closeness in meaning; empty when no embedding model is loaded.
+        var meaning = await _semantic.MatchAsync(query, candidates, cancellationToken).ConfigureAwait(false);
 
         var results = new List<SearchResult>();
         foreach (var rule in candidates)
         {
-            var relevance = await ComputeRelevanceAsync(rule, terms, queryVector, cancellationToken)
-                .ConfigureAwait(false);
+            var relevance = ComputeRelevance(rule, terms, meaning);
             if (relevance < options.MinRelevance)
             {
                 continue;
@@ -132,29 +127,25 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
     }
 
     /// <summary>
-    /// Relevance of a rule to the query terms, 0.0–1.0. Keyword coverage is the
-    /// base; when an embedding provider is available its cosine similarity is
-    /// blended in (hybrid search). No-op semantic path when unavailable.
+    /// Relevance of a rule to the query, 0.0–1.0. Keyword coverage is the base; when the rule is
+    /// close in meaning to the query, that is blended in (hybrid search).
     /// </summary>
-    private async Task<double> ComputeRelevanceAsync(
+    private double ComputeRelevance(
         RecallRule rule,
         IReadOnlyList<string> terms,
-        float[]? queryVector,
-        CancellationToken cancellationToken)
+        IReadOnlyDictionary<int, SemanticMatch> meaning)
     {
-        var keyword = KeywordRelevance(rule, terms);
-
-        if (queryVector is null || !_embeddings.IsAvailable)
+        var keyword = terms.Count == 0 ? 0 : KeywordRelevance(rule, terms);
+        if (!_semantic.IsAvailable)
         {
             return keyword;
         }
 
-        var ruleVector = await _embeddings
-            .EmbedAsync(BuildSearchableText(rule), cancellationToken)
-            .ConfigureAwait(false);
-        var semantic = CosineSimilarity(queryVector, ruleVector);
+        var semantic = meaning.TryGetValue(rule.Id, out var match) ? match.Credit : 0;
 
-        return KeywordBlend * keyword + (1.0 - KeywordBlend) * semantic;
+        // The stronger signal counts in full, so a rule found only by meaning (a Persian query,
+        // an English rule) is not marked down for sharing no words; agreement adds a little.
+        return Math.Min(1.0, Math.Max(keyword, semantic) + AgreementBonus * Math.Min(keyword, semantic));
     }
 
     private static double KeywordRelevance(RecallRule rule, IReadOnlyList<string> terms)
@@ -209,9 +200,6 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
         RuleStatus.Retired => 0.1,
         _ => 0.0,
     };
-
-    private static string BuildSearchableText(RecallRule rule) =>
-        string.Join(' ', Fields.Select(f => f.Select(rule)));
 
     /// <summary>
     /// Distinct content query tokens (length >= 2, stop words removed), in
@@ -285,28 +273,5 @@ public sealed class KeywordRecallSearchService : IRecallSearchService
         {
             yield return builder.ToString();
         }
-    }
-
-    private static double CosineSimilarity(float[] a, float[] b)
-    {
-        if (a.Length == 0 || a.Length != b.Length)
-        {
-            return 0;
-        }
-
-        double dot = 0, normA = 0, normB = 0;
-        for (var i = 0; i < a.Length; i++)
-        {
-            dot += a[i] * b[i];
-            normA += a[i] * a[i];
-            normB += b[i] * b[i];
-        }
-
-        if (normA == 0 || normB == 0)
-        {
-            return 0;
-        }
-
-        return dot / (Math.Sqrt(normA) * Math.Sqrt(normB));
     }
 }
