@@ -7,8 +7,10 @@
 
 **A local-first memory for AI coding agents.** AgentRecall turns the feedback and
 failures you run into while coding into reusable rules, then serves the right
-ones back — on the command line or directly to Claude Code over MCP. Everything
-stays on your machine: no cloud sync, no web UI, no API keys.
+ones back — on the command line or directly to Claude Code over MCP. With its
+local embedding model it matches rules by meaning, across languages: a prompt in
+Persian finds a rule written in English. Everything stays on your machine: no
+cloud sync, no web UI, no API keys.
 
 ![agentrecall feedback add, then agentrecall search finding it again](https://raw.githubusercontent.com/AkbarDizaji/AgentRecall/main/docs/assets/quickstart.png)
 
@@ -16,6 +18,7 @@ stays on your machine: no cloud sync, no web UI, no API keys.
 
 - [What it does](#what-it-does)
 - [Install](#install)
+- [Matching by meaning](#matching-by-meaning)
 - [Quick start](#quick-start)
 - [Using AgentRecall](#using-agentrecall)
 - [Command reference](#command-reference)
@@ -63,13 +66,16 @@ stays on your machine: no cloud sync, no web UI, no API keys.
 
 ## Install
 
-AgentRecall is a .NET global tool. Install the [.NET SDK](https://dotnet.microsoft.com/download)
-(11+), then:
+AgentRecall is a .NET global tool. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download),
+then:
 
 ```bash
 dotnet tool install -g AgentRecall
 agentrecall --version
 ```
+
+Since 3.0.0 AgentRecall runs on .NET 11 only. On a machine that only has .NET 8
+or 10, install the last release built for them with `--version 2.18.0`.
 
 **PATH.** A fresh install often isn't on `PATH` in your current shell, so
 `agentrecall` can report "command not found" right after installing — the tool
@@ -598,6 +604,22 @@ Verbosity is independently configurable: `ActivityNoticeLevel`
 `HookNoticeLevel` (`Normal`/`Silent`, default `Normal`) for the single line the
 `UserPromptSubmit` hook injects alongside rules.
 
+Every fifth message in a chat (`HookChatSummaryEvery`), the prompt hook also
+shows a small box with what that chat has been given so far:
+
+```
+╭──────────────────────────────────────╮
+│ AgentRecall · this chat, 10 messages │
+│ 12 rules injected into context       │
+│ 4 useful · 2 unused · 6 not rated    │
+╰──────────────────────────────────────╯
+```
+
+*Useful* and *unused* are the outcomes the agent reported for those rules
+(`UserAccepted` / `RuleIgnored`). If the MCP server that
+[shares the embedding model](#matching-by-meaning) stops mid-chat, the chat
+shows a one-time warning to reinstall AgentRecall and restart Claude Code.
+
 ```bash
 agentrecall activity last            # the latest notice
 agentrecall activity list            # recent notices, newest first
@@ -738,6 +760,11 @@ folder.
 | `HookExtendedScoreFloor` | `0.30` | Score a rule needs to take a slot past `HookMaxRules`; a rule pinned to the work needs none. |
 | `HookIncludePending` | `true` | Whether Pending rules may be injected, so a repeat can be recognized and reinforced. |
 | `HookPendingCap` | `1` | Max Pending rules injected per prompt when `HookIncludePending` is true. |
+| `HookChatSummaryEvery` | `5` | Show the chat summary box every this many prompts; `0` turns it off. |
+| `EmbeddingsEnabled` | `true` | Whether recall also matches by meaning when the embedding model is present. |
+| `EmbeddingModelDirectory` | `<DataDirectory>/models/granite-embedding-97m-multilingual-r2` | Folder holding the model's `model.onnx` and `tokenizer.json`. |
+| `EmbeddingSimilarityFloor` | `0.78` | Prompt–trigger similarity below which a rule gets no credit for meaning. |
+| `EmbeddingSimilarityFull` | `0.86` | Similarity at which a rule gets full credit for meaning. |
 | `TurnFinalizerEnabled` | `true` | Master switch for `finalize-turn`. |
 | `CaptureHookEnabled` | `true` | Master switch for the Stop-hook capture path. |
 | `CaptureJudgeMode` | `Semantic` | `Off` disables automatic Stop-hook capture entirely. |
@@ -759,12 +786,17 @@ folder.
 
 ## Development
 
+Building needs the .NET 11 SDK.
+
 ```bash
 git clone https://github.com/AkbarDizaji/AgentRecall.git
 cd AgentRecall
 dotnet build && dotnet test
 dotnet run --project src/AgentRecall.Cli -- init   # run without installing
 ```
+
+The tests that run the real embedding model are skipped unless
+`AGENTRECALL_TEST_EMBEDDING_MODEL` points at the model folder.
 
 See [`ARCHITECTURE.md`](ARCHITECTURE.md) for solution layout and design, and
 [`CONTRIBUTING.md`](CONTRIBUTING.md) for the contribution workflow, coding
