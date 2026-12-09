@@ -12,6 +12,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   computed in AgentRecall's own code, not by the database — so 3.0.0's .NET 11-only requirement shut
   out .NET 10 users for no gain. The .NET 10 build references the patched SQLite bundle directly.
 
+### Fixed
+- **The tool package fits on NuGet again.** Pack leaves out the native libraries for mobile and web
+  platforms a command-line tool never runs on, taking the package from 432 MB to 149 MB.
+
 ## [3.0.0] - 2026-12-07
 
 ### Added
