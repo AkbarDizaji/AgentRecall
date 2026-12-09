@@ -58,4 +58,26 @@
     <EmbeddedResource Include="ClaudeCode\AgentGuidance.md" />
   </ItemGroup>
 
+  <!--
+    ONNX Runtime and SQLite ship native libraries for every platform .NET runs on, iOS and Android
+    included, and a tool package carries them once per target framework — enough to pass NuGet's
+    250 MB limit. A command-line tool only runs on desktop and server platforms, so the rest are
+    left out of the package.
+  -->
+  <PropertyGroup>
+    <ToolRuntimeIdentifiers>win-x64;win-arm64;osx-arm64;osx-x64;linux-x64;linux-arm64;linux-musl-x64;linux-musl-arm64</ToolRuntimeIdentifiers>
+  </PropertyGroup>
+
+  <Target Name="DropNonDesktopNativeLibraries" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <_RuntimeFile Include="@(ResolvedFileToPublish)"
+                    Condition="$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').StartsWith('runtimes/'))">
+        <Rid>$([System.String]::Copy('%(ResolvedFileToPublish.RelativePath)').Replace('\', '/').Split('/')[1])</Rid>
+      </_RuntimeFile>
+      <_OtherPlatformFile Include="@(_RuntimeFile)"
+                          Condition="!$([System.String]::Copy(';$(ToolRuntimeIdentifiers);').Contains(';%(_RuntimeFile.Rid);'))" />
+      <ResolvedFileToPublish Remove="@(_OtherPlatformFile)" />
+    </ItemGroup>
+  </Target>
+
 </Project>
