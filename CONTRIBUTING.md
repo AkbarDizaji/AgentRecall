@@ -5,8 +5,9 @@ up the project, the conventions we follow, and how to get a change merged.
 
 ## Getting started
 
-You'll need the [.NET 11 SDK](https://dotnet.microsoft.com/download); every
-project targets `net11.0`. The tests that run the real embedding model are skipped
+You'll need the [.NET 11 SDK](https://dotnet.microsoft.com/download), plus the
+.NET 10 runtime to run the tests under both targets: every project targets
+`net10.0;net11.0`. The tests that run the real embedding model are skipped
 unless `AGENTRECALL_TEST_EMBEDDING_MODEL` points at a folder with its `model.onnx`
 and `tokenizer.json` (see the README's *Matching by meaning*).
 

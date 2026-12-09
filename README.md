@@ -66,16 +66,17 @@ cloud sync, no web UI, no API keys.
 
 ## Install
 
-AgentRecall is a .NET global tool. Install the [.NET 11 SDK](https://dotnet.microsoft.com/download),
-then:
+AgentRecall is a .NET global tool. Install the [.NET SDK](https://dotnet.microsoft.com/download)
+(10 or 11), then:
 
 ```bash
 dotnet tool install -g AgentRecall
 agentrecall --version
 ```
 
-Since 3.0.0 AgentRecall runs on .NET 11 only. On a machine that only has .NET 8
-or 10, install the last release built for them with `--version 2.18.0`.
+AgentRecall runs on .NET 10 (with EF Core 10) and .NET 11 (with EF Core 11). On a
+machine that only has .NET 8, install the last release built for it with
+`--version 2.18.0`.
 
 **PATH.** A fresh install often isn't on `PATH` in your current shell, so
 `agentrecall` can report "command not found" right after installing — the tool
@@ -786,7 +787,8 @@ folder.
 
 ## Development
 
-Building needs the .NET 11 SDK.
+Building needs the .NET 11 SDK; the tests run under both the .NET 10 and 11
+runtimes.
 
 ```bash
 git clone https://github.com/AkbarDizaji/AgentRecall.git

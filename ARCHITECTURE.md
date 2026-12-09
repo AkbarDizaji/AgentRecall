@@ -24,14 +24,15 @@ dependency on `Infrastructure` or `Cli` — it only defines abstractions
 (`src/AgentRecall.Core/Abstractions/Repositories.cs`) that `Infrastructure`
 implements.
 
-- **Target framework**: every project targets `net11.0`, because EF Core 11 runs
-  only on .NET 11.
+- **Target frameworks**: every project multi-targets `net10.0;net11.0` — EF Core 10
+  on .NET 10 (LTS), EF Core 11 on .NET 11. Nothing needs an EF 11-only feature.
 - **Embeddings**: `OnnxEmbeddingProvider` runs the model with ONNX Runtime on the
   CPU, tokenizing with the model's byte-level BPE (`ByteLevelBpeTokenizer`). Rule
   trigger vectors are stored as float32 BLOBs in `RuleEmbeddings`, keyed by rule and
-  model, with a hash of the embedded text so an edited trigger is re-embedded. SQLite
-  has no vector type and EF Core 11's vector search is SQL Server only, so the scan
-  is exact and in memory — a few hundred unit vectors, well under a millisecond.
+  model, with a hash of the embedded text so an edited trigger is re-embedded. EF
+  only stores and loads them; SQLite has no vector type and EF Core's vector search
+  is SQL Server only, so AgentRecall's own code compares them — an exact scan in
+  memory — a few hundred unit vectors, well under a millisecond.
   Hooks run as a new process per event, so `SharedEmbeddingServer` (started by
   `agentrecall mcp`) keeps the model loaded and serves it on a Unix domain socket;
   `SharedEmbeddingProvider` borrows it when a server answers and loads the model

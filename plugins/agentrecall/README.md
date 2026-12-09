@@ -14,7 +14,7 @@ yourself so the `agentrecall` command is on your `PATH` **before** the plugin's
 MCP config will work.
 
 ```bash
-# Requires the .NET 11 SDK (https://dotnet.microsoft.com/download)
+# Requires the .NET SDK 10 or 11 (https://dotnet.microsoft.com/download)
 dotnet tool install -g AgentRecall
 
 # Verify the command is on PATH (you may need to open a new terminal, or add

@@ -4,6 +4,14 @@ All notable changes to AgentRecall are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres
 to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **AgentRecall runs on .NET 10 again**, next to .NET 11. Every project targets `net10.0;net11.0`:
+  EF Core 10 on .NET 10 (LTS), EF Core 11 on .NET 11. Nothing needed EF 11 — vector similarity is
+  computed in AgentRecall's own code, not by the database — so 3.0.0's .NET 11-only requirement shut
+  out .NET 10 users for no gain. The .NET 10 build references the patched SQLite bundle directly.
+
 ## [3.0.0] - 2026-12-07
 
 ### Added

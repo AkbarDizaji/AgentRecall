@@ -12,6 +12,7 @@ RUN dotnet restore src/AgentRecall.Cli/AgentRecall.Cli.csproj --arch "$TARGETARC
 
 COPY src/ src/
 RUN dotnet publish src/AgentRecall.Cli/AgentRecall.Cli.csproj \
+    --framework net11.0 \
     --arch "$TARGETARCH" \
     --self-contained false \
     --configuration Release \
